@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 python3 -I - "$@" <<'PY'
 from zipfile import ZipFile
 import sys
-with ZipFile(sys.argv[1] if len(sys.argv) > 1 else 'build/XperiaQuietPocket-v3.1-debug.apk') as z:
+with ZipFile(sys.argv[1] if len(sys.argv) > 1 else 'build/XperiaQuietPocket-v3.2-debug.apk') as z:
     assert 'assets/xposed_init' not in z.namelist()
     def read(name):
         return z.read('META-INF/xposed/' + name).decode().splitlines()

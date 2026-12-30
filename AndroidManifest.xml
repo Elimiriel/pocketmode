@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.hcy.quietpocket" android:versionCode="4" android:versionName="3.1">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.hcy.quietpocket" android:versionCode="5" android:versionName="3.2">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36"/>
     <application android:label="Xperia Quiet Pocket" android:description="@string/description" android:allowBackup="false">
     </application>

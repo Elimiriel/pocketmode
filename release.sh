@@ -30,7 +30,7 @@ grep -Fq "package: name='dev.hcy.quietpocket' versionCode='$code' versionName='$
 cd - >/dev/null
 docs=(README.md README.ko.md BUILD.md SECURITY.md CHANGELOG.md LICENSE)
 cp "${docs[@]}" "$tmp/"
-sed -i "s|\[code walkthrough\](docs/architecture.md)|code walkthrough in the source repository|g; s|\[코드 해설\](docs/architecture.md)|소스 저장소의 코드 해설|g" "$tmp/README.md" "$tmp/README.ko.md"
+sed -i "s|\[code walkthrough\](docs/architectRev.md)|code walkthrough in the source repository|g; s|\[코드 해설\](docs/architectRev.md)|소스 저장소의 코드 해설|g" "$tmp/README.md" "$tmp/README.ko.md"
 (
     cd "$tmp"
     sha256sum "$base.apk" "${docs[@]}" > SHA256SUMS

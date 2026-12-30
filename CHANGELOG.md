@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.2 (versionCode 5)
+
+- Keep the wake-up proximity listener after a covered reading and release the measurement CPU lock.
+- Suppress repeated wake gestures and replace the fixed fingerprint pause with recovery on uncover, screen transition or setting change.
+- Ask SystemUI to confirm pocket state when the system server detects a covered touch-panel wake key.
+- Drop blocked inputs permanently, including on sensor errors and timeouts.
+
 ## 3.1 (versionCode 4)
 
 - Migrated to Modern Xposed API 101.

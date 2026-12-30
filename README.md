@@ -1,12 +1,12 @@
-# Xperia Quiet Pocket 3.1
+# Xperia Quiet Pocket 3.2
 
-[한국어](README.ko.md) · [Build instructions](BUILD.md) · [code walkthrough](docs/architecture.md) · [Changelog](CHANGELOG.md) · [Security and privacy](SECURITY.md)
+[한국어](README.ko.md) · [Build instructions](BUILD.md) · [code walkthrough](docs/architectRev.md) · [Changelog](CHANGELOG.md) · [Security and privacy](SECURITY.md)
 
 Xperia Quiet Pocket is an LSPosed module for the Xperia XQ-FS54. When you double-tap the screen or touch the fingerprint sensor while the screen is off or the always-on display (AOD) is active, the module checks the proximity sensor. If it's covered, the module can prevent the screen from waking or limit fingerprint processing on the lock screen. The fingerprint hardware can still register the initial touch and attempt authentication.
 
 ## Installation and recovery
 
-1. Check your device and firmware. The module has been tested only on the Sony Xperia XQ-FS54 running firmware `71.2.A.2.70`. Other devices or firmware versions may be incompatible.
+1. Check your device and firmware. The reference device is the Sony Xperia XQ-FS54 running firmware `71.2.A.2.70`. Earlier versions were tested on this device. The 3.2 changes still need on-device verification. Other devices or firmware versions may be incompatible.
 2. Make sure you know your PIN and how to disable the module, then install the APK. It has no launcher icon.
 3. Enable the module in LSPosed, turn on Sony's pocket mode, and reboot. The module's scope is fixed to the system server (`system`), System UI (`com.android.systemui`), and Sony's pocket mode service (`com.sonymobile.pocketmode2`).
 4. After rebooting, unlock the device once and turn off the screen. Test double-tap to wake and fingerprint unlock with the proximity sensor both covered and uncovered.
@@ -15,7 +15,7 @@ If input stops working normally, disable the module and reboot.
 
 ## Limitations and privacy
 
-A slow proximity reading can cause the module to ignore intentional input. If the module detects that the sensor is covered, fingerprint unlock may be unavailable for about 1.5 seconds.
+A slow proximity reading can cause the module to ignore intentional input. After a covered reading, the module suspends lock-screen fingerprint listening and keeps the proximity listener until the sensor is clear. It releases the measurement wake lock after the first reading. Screen or setting changes reset this state. A missing clear event may delay fingerprint recovery until the screen is turned on.
 
 The module does not replace your device's screen lock or authentication safeguards.
 
@@ -33,7 +33,7 @@ In the extracted release directory, run `sha256sum` to check file integrity. The
 
 ```sh
 sha256sum -c SHA256SUMS
-apksigner verify --print-certs XperiaQuietPocket-v3.1.apk
+apksigner verify --print-certs XperiaQuietPocket-v3.2.apk
 ```
 
 ## Development and license
@@ -44,4 +44,4 @@ This project is licensed under the [Apache License 2.0](LICENSE). The build down
 
 ## AI assistance
 
-The author used AI assistance during development, tested the module on a physical device, and designed it to check proximity on demand so the sensor can remain off between checks in pocket mode. The author completed code verification before publishing the source.
+The author used AI assistance during development, tested the module on a physical device, and designed it to check proximity on demand and keep the listener active only while coverage persists. The author completed code verification before publishing the source.

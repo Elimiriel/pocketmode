@@ -12,6 +12,7 @@ import java.lang.reflect.*;
 
 final class PocketGate {
     private static final String OPTION = "somc.pocketmode_enabled";
+    private static final String CHECK = "dev.hcy.quietpocket.CHECK_PROXIMITY";
     private static volatile PocketGate instance;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Context context;
@@ -22,9 +23,9 @@ final class PocketGate {
     private final PowerManager power;
     private final Handler worker;
     private volatile boolean enabled;
-    private volatile boolean paused;
+    private boolean listeningSuppressed; // main thread only
     private volatile int generation;
-    private Probe last;
+    private volatile Probe last;
 
     private static Hook module;
 
@@ -62,7 +63,7 @@ final class PocketGate {
         });
         api.hook(listen).intercept(chain -> {
             PocketGate gate = active();
-            if (gate != null && gate.paused) return false;
+            if (gate != null && gate.covered()) return false;
             return chain.proceed();
         });
         Class<?> callback = loader.loadClass(monitor.getName() + "$10");
@@ -70,13 +71,15 @@ final class PocketGate {
         Method authenticated = monitor.getDeclaredMethod("onFingerprintAuthenticated", int.class, boolean.class);
         api.hook(acquired).intercept(chain -> {
             PocketGate gate = active();
-            if (gate != null) gate.checkFinger();
+            if (gate != null && !gate.covered()) gate.sample(false);
             return chain.proceed();
         });
         XposedInterface.Hooker checkResult = chain -> {
             PocketGate gate = active();
-            if (gate != null && (gate.paused || !gate.sample().awaitFar(120))) {
-                gate.pauseFingerprint();
+            if (gate != null && !gate.allowFingerprintResult()) {
+                // A rejected success can leave the stock listener stopped.
+                // Re-evaluate after the caller finishes its running-state cleanup.
+                gate.main.post(gate::refresh);
                 return null;
             }
             return chain.proceed();
@@ -137,11 +140,25 @@ final class PocketGate {
                     @Override public void onChange(boolean selfChange) { sync(); }
                 });
         sync();
+        if (update != null) {
+            // Only the system can request this check. A broadcast alone never
+            // authorizes a gesture or changes the fingerprint verdict.
+            try {
+                context.registerReceiver(new BroadcastReceiver() {
+                    @Override public void onReceive(Context ctx, Intent intent) {
+                        if (CHECK.equals(intent.getAction()) && active() == PocketGate.this && !covered())
+                            sample(false);
+                    }
+                }, new IntentFilter(CHECK), "android.permission.STATUS_BAR_SERVICE", main,
+                        Build.VERSION.SDK_INT >= 33 ? Context.RECEIVER_EXPORTED : 0);
+            } catch (RuntimeException e) { module.report(e); }
+        }
         module.log(4, "QuietPocket", "ready " + owner.getClass().getName());
     }
 
     private synchronized void sync() {
         generation++;
+        if (last != null) last.cancel();
         last = null;
         try {
             enabled = Settings.System.getInt(context.getContentResolver(), OPTION, 1) != 0;
@@ -149,28 +166,56 @@ final class PocketGate {
             enabled = false;
             module.report(e);
         }
-        main.removeCallbacks(resume);
-        if (paused) resume.run();
+        if (listeningSuppressed) refresh();
     }
 
-    private synchronized Probe sample() {
-        if (last == null || !last.reusable()) {
-            last = new Probe(sensors, proximity, worker, power);
+    private boolean covered() {
+        Probe current = last;
+        return current != null && current.covered();
+    }
+
+    private boolean allowFingerprintResult() {
+        if (covered()) return false;
+        int epoch = generation;
+        Probe probe = sample(true);
+        return probe != null && probe.awaitFar(120) && epoch == generation && !covered();
+    }
+
+    private synchronized Probe sample(boolean allowRecentFar) {
+        // sync() may have invalidated the request while the input thread waited.
+        if (active() != this) return null;
+        if (last == null || !last.reusable(allowRecentFar)) {
+            final int epoch = generation;
+            last = new Probe(sensors, proximity, worker, power, () -> main.post(() -> {
+                if (epoch != generation) return;
+                if (update != null) {
+                    refresh();
+                } else if (covered() && active() == this) {
+                    // The screen-off wake key can arrive only in system_server.
+                    // Ask SystemUI to confirm NEAR using its own sensor listener.
+                    try {
+                        context.sendBroadcast(new Intent(CHECK).setPackage("com.android.systemui")
+                                .addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY));
+                    } catch (RuntimeException e) { module.report(e); }
+                }
+            }));
             last.begin();
         }
         return last;
     }
 
     private void defer(final Method method, final Object target, final Object[] args) {
+        if (covered()) return;
         final int epoch = generation;
         final long time = SystemClock.elapsedRealtime();
-        final Probe probe = sample();
+        final Probe probe = sample(false);
+        if (probe == null) return;
         probe.whenReady(new Runnable() {
             public void run() {
                 if (!probe.awaitFar(0)) return;
                 main.post(new Runnable() {
                     public void run() {
-                        if (generation != epoch || active() != PocketGate.this ||
+                        if (generation != epoch || covered() || active() != PocketGate.this ||
                                 SystemClock.elapsedRealtime() - time > 400) return;
                         try {
                             module.getInvoker(method).setType(XposedInterface.Invoker.Type.ORIGIN).invoke(target, args);
@@ -181,39 +226,9 @@ final class PocketGate {
         });
     }
 
-    private void checkFinger() {
-        if (paused) return;
-        final int epoch = generation;
-        final Probe probe = sample();
-        probe.whenReady(new Runnable() {
-            public void run() {
-                if (probe.awaitFar(0)) return;
-                main.post(new Runnable() {
-                    public void run() {
-                        if (epoch == generation && active() == PocketGate.this) pauseFingerprint();
-                    }
-                });
-            }
-        });
-    }
-
-    private final Runnable resume = new Runnable() {
-        public void run() {
-            paused = false;
-            refresh();
-        }
-    };
-
-    private void pauseFingerprint() {
-        if (paused) return;
-        paused = true;
-        main.postDelayed(resume, 1500);
-        main.post(new Runnable() {
-            public void run() { if (paused) refresh(); }
-        });
-    }
-
     private void refresh() {
+        if (update == null) return;
+        listeningSuppressed = active() == this && covered();
         try {
             update.invoke(owner, 2);
         } catch (Exception e) { module.report(e); }
